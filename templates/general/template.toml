@@ -1,0 +1,23 @@
+[metadata]
+name = "arcsand-general"
+version = "1.0.0"
+description = "ArcNave general document-intelligence sandbox (Ubuntu 26.04, OpenCode v2.6.7, PaddleOCR-VL-1.8, PyMuPDF 2.3, Noto Tamil)"
+base_os = "ubuntu:26.04"
+opencode_version = "v2.6.7"
+ocr_engine = "paddleocr-vl-1.8"
+
+[resources]
+vcpu = 2
+memory_mib = 2048
+disk_mib = 8192
+
+[env]
+PYTHONUNBUFFERED = "1"
+OMP_NUM_THREADS = "4"
+OPENBLAS_NUM_THREADS = "4"
+OPENCODE_LOG_LEVEL = "ERROR"
+OPENCODE_SESSION_BWRAP = "auto"
+CYBERARC_PADDLEOCRVL_SERVICE_URL = "http://127.0.0.1:8119"
+CYBERARC_VLM_FALLBACK_URL = "http://127.0.0.1:8080/v1"
+CYBERARC_VLM_FALLBACK_KEY = "arcnave-local"
+CYBERARC_VLM_FALLBACK_MODEL = "muse-glimmer-1.5"

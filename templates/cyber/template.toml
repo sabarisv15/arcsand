@@ -1,0 +1,27 @@
+[metadata]
+name = "arcsand-cyber"
+version = "1.0.0"
+description = "Cyber-Arc offline Tamil/English cybercrime investigation sandbox (Ubuntu 26.04, OpenCode v2.6.7, PaddleOCR-VL-1.8, local loopback PostgreSQL)"
+base_os = "ubuntu:26.04"
+opencode_version = "v2.6.7"
+ocr_engine = "paddleocr-vl-1.8"
+
+[resources]
+vcpu = 4
+memory_mib = 4096
+disk_mib = 16384
+
+[env]
+PYTHONUNBUFFERED = "1"
+OMP_NUM_THREADS = "4"
+OPENBLAS_NUM_THREADS = "4"
+OPENCODE_LOG_LEVEL = "ERROR"
+OPENCODE_SESSION_BWRAP = "auto"
+CYBERARC_PG_HOST = "127.0.0.1"
+CYBERARC_PG_PORT = "5432"
+CYBERARC_PG_DB = "cyberarc"
+CYBERARC_PG_LOCAL_CLUSTER = "1"
+CYBERARC_PADDLEOCRVL_SERVICE_URL = "http://127.0.0.1:8119"
+CYBERARC_VLM_FALLBACK_URL = "http://127.0.0.1:8080/v1"
+CYBERARC_VLM_FALLBACK_KEY = "arcnave-local"
+CYBERARC_VLM_FALLBACK_MODEL = "muse-glimmer-1.5"

@@ -1,0 +1,32 @@
+name: ArcSand CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Bubblewrap and ArcSand dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap
+          pip install --no-cache-dir -e .
+
+      - name: Shell, Python, and template manifest checks
+        run: |
+          for f in scripts/*.sh; do bash -n "$f"; done
+          python3 -m compileall -q src sdk examples tests
+          python3 -c 'import pathlib, tomllib; [tomllib.loads(p.read_text()) for p in pathlib.Path("templates").glob("*/template.toml")]'
+
+      - name: Run live end-to-end Bubblewrap and SSE test suite
+        run: python3 -m unittest discover -s tests -p "test_*.py" -v

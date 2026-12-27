@@ -1,0 +1,22 @@
+FROM python:3.14-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    ARCSAND_HOST=0.0.0.0 \
+    ARCSAND_PORT=8085 \
+    ARCSAND_DATA_DIR=/var/lib/arcsand
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bubblewrap \
+    ca-certificates \
+    curl \
+    docker.io \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /opt/arcsand
+COPY pyproject.toml README.md ./
+COPY src/ ./src/
+COPY templates/ ./templates/
+RUN pip install --no-cache-dir .
+
+EXPOSE 8085
+CMD ["arcsand", "serve", "--host", "0.0.0.0", "--port", "8085"]
