@@ -7,7 +7,7 @@
 A **template** defines the starting environment (`arcsand-general:latest` or `arcsand-cyber:latest`). A **sandbox** (`sbx_...`) is an isolated instance with its own writable workspace, private `/tmp`, and lifecycle. Lifecycle changes are asynchronous and tracked by **operations** (`op_...`). Command output is delivered over a live **SSE event stream** authorized by a separate short-lived session attachment token.
 
 ```text
-Application / OpenCode Harness
+Application / Arc Harness
     |
     +-- POST /v1/sandboxes ---------------------> Poll /v1/operations/{op_id}
     |                                             Wait for state: "running"
@@ -27,7 +27,7 @@ Application / OpenCode Harness
 | Component | Version / Configuration |
 | --- | --- |
 | Guest OS | Ubuntu 26.04 |
-| Runtime Harness | OpenCode v2.6.7 |
+| Runtime Harness | Arc Harness (OpenCode v2.6.7) |
 | Python / Node.js | Python 3.12–3.14 / Node.js v20.20.2 |
 | Tier-1 Digital PDF | PyMuPDF 2.3, pymupdf-layout 2.3, pdfplumber 0.11.11, pypdf 7.4.2 |
 | Tier-2 OCR (Sole Default) | PaddleOCR 3.8.0 (PaddleOCR-VL-1.8 at `http://127.0.0.1:8119`) |
@@ -78,7 +78,7 @@ bash scripts/build-templates.sh all
 ```text
 src/arcsand/       FastAPI v1 control & SSE server, SQLite WAL store, auth, Bubblewrap & Docker backends
 sdk/python/        Zero-dependency Python client SDK
-sdk/ts/            Zero-dependency TypeScript/Node 20+ client SDK for OpenCode plugins
+sdk/ts/            Zero-dependency TypeScript/Node 20+ client SDK for Arc Harness plugins
 templates/         Ubuntu 26.04 Dockerfiles, template.toml manifests, and pinned requirements
 scripts/           Host readiness check, template builder, and server launcher
 examples/          End-to-end walkthrough script

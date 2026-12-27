@@ -91,7 +91,7 @@ RUN pip3 install --no-cache-dir --break-system-packages -r /tmp/requirements.txt
 USER user
 WORKDIR /home/user/workspace
 
-# 5. OpenCode v2.6.7 runtime CLI (pass --build-arg OPENCODE_INSTALL_MODE=offline for air-gapped builds)
+# 5. Arc Harness runtime CLI (OpenCode v2.6.7 base; pass --build-arg OPENCODE_INSTALL_MODE=offline for air-gapped builds)
 RUN if [ "$OPENCODE_INSTALL_MODE" = "online" ]; then \
       curl -fsSL https://opencode.ai/v2/install | bash; \
     else \

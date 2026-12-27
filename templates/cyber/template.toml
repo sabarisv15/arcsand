@@ -1,7 +1,7 @@
 [metadata]
 name = "arcsand-cyber"
 version = "1.0.0"
-description = "Cyber-Arc offline Tamil/English cybercrime investigation sandbox (Ubuntu 26.04, OpenCode v2.6.7, PaddleOCR-VL-1.8, local loopback PostgreSQL)"
+description = "Cyber-Arc offline Tamil/English cybercrime investigation sandbox (Ubuntu 26.04, Arc Harness / OpenCode v2.6.7, PaddleOCR-VL-1.8, local loopback PostgreSQL)"
 base_os = "ubuntu:26.04"
 opencode_version = "v2.6.7"
 ocr_engine = "paddleocr-vl-1.8"
