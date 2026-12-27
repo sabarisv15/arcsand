@@ -27,7 +27,7 @@ Application / Arc Harness
 | Component | Version / Configuration |
 | --- | --- |
 | Guest OS | Ubuntu 26.04 |
-| Runtime Harness | Arc Harness (OpenCode v2.6.7) |
+| Runtime Harness | Arc Harness v2.6.7 |
 | Python / Node.js | Python 3.12–3.14 / Node.js v20.20.2 |
 | Tier-1 Digital PDF | PyMuPDF 2.3, pymupdf-layout 2.3, pdfplumber 0.11.11, pypdf 7.4.2 |
 | Tier-2 OCR (Sole Default) | PaddleOCR 3.8.0 (PaddleOCR-VL-1.8 at `http://127.0.0.1:8119`) |
@@ -37,13 +37,21 @@ Application / Arc Harness
 
 ## Quickstart
 
-### 1. Verify Host Readiness
+### macOS & Windows (One-Click Installer)
+
+- **macOS (Mac Studio / MacBook):** Double-click `installers/install-mac.command`
+- **Windows 10 / 11:** Double-click `installers/install-windows.bat`
+- **Offline USB Bundle:** Run `bash scripts/export-offline-bundle.sh cyber` on a builder machine, copy `dist/arcsand-offline-bundle/` to USB, and double-click the installer on any air-gapped Mac or Windows PC (zero internet required).
+
+### Linux / WSL2 (Native Zero-Docker Bubblewrap)
+
+1. Verify host readiness:
 
 ```bash
 bash scripts/check-host.sh
 ```
 
-### 2. Start the ArcSand API Server
+2. Start the ArcSand API server:
 
 ```bash
 cp .env.example .env
@@ -52,39 +60,36 @@ export ARCSAND_TOKEN_SECRET="$(openssl rand -hex 32)"
 bash scripts/run-server.sh
 ```
 
-### 3. Run the First-Sandbox Walkthrough
+3. Run the first-sandbox walkthrough:
 
 ```bash
 export ARCSAND_API_URL="http://127.0.0.1:8085"
 python3 examples/first_sandbox.py
 ```
 
-### 4. Build Container Templates (Optional for Docker Backend)
-
-```bash
-bash scripts/build-templates.sh all
-```
-
 ## Documentation
 
 | Document | Contents |
 | --- | --- |
+| [Installation Guide](docs/installation.md) | One-click macOS/Windows install, offline USB bundle deployment, and native Linux setup |
 | [Architecture](docs/architecture.md) | Separate lifetimes, state machine, isolation boundaries, and backend comparison |
 | [API Reference](docs/api-reference.md) | Endpoints, limits, idempotency, token separation, and SSE event schema |
 | [Templates](docs/templates.md) | `arcsand-general` and `arcsand-cyber` package matrices and air-gapped build guide |
+| [Third-Party Licenses](THIRD-PARTY-LICENSES.md) | Complete open-source license and upstream attribution table |
 
 ## Repository Layout
 
 ```text
 src/arcsand/       FastAPI v1 control & SSE server, SQLite WAL store, auth, Bubblewrap & Docker backends
+installers/        One-click macOS (.command) and Windows (.bat/.ps1) installers and stoppers
 sdk/python/        Zero-dependency Python client SDK
 sdk/ts/            Zero-dependency TypeScript/Node 20+ client SDK for Arc Harness plugins
 templates/         Ubuntu 26.04 Dockerfiles, template.toml manifests, and pinned requirements
-scripts/           Host readiness check, template builder, and server launcher
+scripts/           Host check, template builder, offline USB bundle exporter, and server launcher
 examples/          End-to-end walkthrough script
 tests/             Live end-to-end test suite
 ```
 
 ## License
 
-Apache License, Version 2.0. See [LICENSE](LICENSE).
+Apache License, Version 2.0. See [LICENSE](LICENSE) and [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).

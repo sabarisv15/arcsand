@@ -1,5 +1,6 @@
 services:
   arcsand-api:
+    image: arcsand-api:latest
     build:
       context: .
       dockerfile: Dockerfile.api

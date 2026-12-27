@@ -1,0 +1,29 @@
+# Offline / Air-Gapped Compose Stack (uses pre-loaded local images only, zero network pulls)
+services:
+  arcsand-api:
+    image: arcsand-api:latest
+    pull_policy: never
+    container_name: arcsand-api
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ARCSAND_PORT:-8085}:8085"
+    environment:
+      ARCSAND_HOST: "0.0.0.0"
+      ARCSAND_PORT: "8085"
+      ARCSAND_BACKEND: "docker"
+      ARCSAND_DATA_DIR: "/var/lib/arcsand"
+      ARCSAND_API_TOKEN: "${ARCSAND_API_TOKEN:?Set ARCSAND_API_TOKEN in .env}"
+      ARCSAND_TOKEN_SECRET: "${ARCSAND_TOKEN_SECRET:?Set ARCSAND_TOKEN_SECRET in .env}"
+      ARCSAND_ALLOW_NETWORK: "${ARCSAND_ALLOW_NETWORK:-0}"
+      CYBERARC_PADDLEOCRVL_SERVICE_URL: "${CYBERARC_PADDLEOCRVL_SERVICE_URL:-http://host.docker.internal:8119}"
+      CYBERARC_VLM_FALLBACK_URL: "${CYBERARC_VLM_FALLBACK_URL:-http://host.docker.internal:8080/v1}"
+      CYBERARC_VLM_FALLBACK_KEY: "${CYBERARC_VLM_FALLBACK_KEY:-arcnave-local}"
+      CYBERARC_VLM_FALLBACK_MODEL: "${CYBERARC_VLM_FALLBACK_MODEL:-muse-glimmer-1.5}"
+    volumes:
+      - arcsand_data:/var/lib/arcsand
+      - /var/run/docker.sock:/var/run/docker.sock
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  arcsand_data:
