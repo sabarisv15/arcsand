@@ -302,6 +302,101 @@ class ArcSandEndToEndTests(unittest.TestCase):
         code, _ = self._raw_http("GET", f"/v1/sandboxes/{sbx_id}", headers=auth)
         self.assertEqual(code, 404)
 
+    def test_05_readonly_skills_mount_isolation(self) -> None:
+        auth = {"Authorization": f"Bearer {self.token}"}
+        skills_dir = Path(self.tmpdir.name) / "host_skills"
+        sample_skill = skills_dir / "pdf"
+        sample_skill.mkdir(parents=True)
+        skill_md = sample_skill / "SKILL.md"
+        skill_md.write_text("# PDF Skill\nUse PaddleOCR-VL-1.8.\n", encoding="utf-8")
+        helper_py = sample_skill / "helper.py"
+        helper_py.write_text("print('SKILL_HELPER_OK')\n", encoding="utf-8")
+
+        # Read-write mount rejected by default (ARCSAND_ALLOW_RW_MOUNTS=0)
+        code, rw_err = self._raw_http(
+            "POST",
+            "/v1/sandboxes",
+            body={
+                "template": "arcsand-general:latest",
+                "mounts": [
+                    {
+                        "source": str(skills_dir),
+                        "target": "/home/user/.config/opencode/skills",
+                        "read_only": False,
+                    }
+                ],
+            },
+            headers={**auth, "Idempotency-Key": "rw-mount-reject-1"},
+        )
+        self.assertEqual(code, 400)
+        self.assertEqual(rw_err["error"]["code"], "invalid_request")
+
+        # Protected target path (/etc) rejected with 400
+        code, prot_err = self._raw_http(
+            "POST",
+            "/v1/sandboxes",
+            body={
+                "template": "arcsand-general:latest",
+                "mounts": [{"source": str(skills_dir), "target": "/etc/skills", "read_only": True}],
+            },
+            headers={**auth, "Idempotency-Key": "prot-mount-reject-1"},
+        )
+        self.assertEqual(code, 400)
+        self.assertEqual(prot_err["error"]["code"], "invalid_request")
+
+        # Valid read-only skills mount works: sandbox can read & execute, cannot modify host
+        sbx = self.client.create_sandbox(
+            template="arcsand-general:latest",
+            name="skills-mount-test",
+            mounts=[
+                {
+                    "source": str(skills_dir),
+                    "target": "/home/user/.config/opencode/skills",
+                    "read_only": True,
+                }
+            ],
+        )
+        sbx_id = sbx["sandbox_id"]
+        try:
+            self.assertEqual(len(sbx["mounts"]), 1)
+            self.assertEqual(sbx["mounts"][0]["target"], "/home/user/.config/opencode/skills")
+            self.assertTrue(sbx["mounts"][0]["read_only"])
+
+            read_res = self.client.run_command(
+                sbx_id,
+                [
+                    "python3",
+                    "-c",
+                    (
+                        "from pathlib import Path; "
+                        "print(Path('/home/user/.config/opencode/skills/pdf/SKILL.md').read_text().strip())"
+                    ),
+                ],
+            )
+            self.assertEqual(read_res.exit_code, 0, msg=read_res.stderr.decode("utf-8", "replace"))
+            self.assertIn("PaddleOCR-VL-1.8", read_res.stdout.decode("utf-8"))
+
+            exec_res = self.client.run_command(
+                sbx_id,
+                ["python3", "/home/user/.config/opencode/skills/pdf/helper.py"],
+            )
+            self.assertEqual(exec_res.exit_code, 0)
+            self.assertEqual(exec_res.stdout.decode("utf-8").strip(), "SKILL_HELPER_OK")
+
+            # Attempt to mutate read-only mount inside sandbox must fail
+            tamper_res = self.client.run_command(
+                sbx_id,
+                [
+                    "python3",
+                    "-c",
+                    "open('/home/user/.config/opencode/skills/pdf/SKILL.md', 'w').write('TAMPERED')",
+                ],
+            )
+            self.assertNotEqual(tamper_res.exit_code, 0)
+            self.assertEqual(skill_md.read_text(encoding="utf-8"), "# PDF Skill\nUse PaddleOCR-VL-1.8.\n")
+        finally:
+            self.client.delete_sandbox(sbx_id)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

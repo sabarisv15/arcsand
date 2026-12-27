@@ -88,6 +88,9 @@ COPY requirements.txt /tmp/requirements.txt
 RUN pip3 install --no-cache-dir --break-system-packages -r /tmp/requirements.txt \
     && rm -f /tmp/requirements.txt
 
+COPY init-postgres.sh /usr/local/bin/arcsand-init-postgres
+RUN chmod +x /usr/local/bin/arcsand-init-postgres
+
 USER user
 WORKDIR /home/user/workspace
 
@@ -97,5 +100,8 @@ RUN if [ "$OPENCODE_INSTALL_MODE" = "online" ]; then \
     else \
       test -x /home/user/.opencode/bin/opencode || (echo "ERROR: Place offline opencode binary at /home/user/.opencode/bin/opencode" >&2 && exit 1); \
     fi
+
+# 6. Pre-initialize dedicated loopback PostgreSQL cluster (stopped cleanly after init)
+RUN /usr/local/bin/arcsand-init-postgres --init-only
 
 CMD ["/bin/bash"]

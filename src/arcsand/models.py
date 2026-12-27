@@ -17,6 +17,7 @@ from .config import (
     MAX_METADATA_KEY_BYTES,
     MAX_METADATA_TOTAL_BYTES,
     MAX_METADATA_VALUE_BYTES,
+    MAX_MOUNTS,
     MAX_NAME_BYTES,
     MAX_VCPU,
     MIN_DISK_MIB,
@@ -102,14 +103,72 @@ class ResourceRequest(BaseModel):
         return v
 
 
+_FORBIDDEN_MOUNT_TARGETS = {
+    "/",
+    "/bin",
+    "/sbin",
+    "/usr",
+    "/lib",
+    "/lib64",
+    "/etc",
+    "/proc",
+    "/dev",
+    "/sys",
+    "/root",
+    "/var",
+}
+
+
+class MountSpec(BaseModel):
+    source: str
+    target: str
+    read_only: bool = True
+
+    @field_validator("source")
+    @classmethod
+    def _val_source(cls, v: str) -> str:
+        _check_no_nul(v, "mounts.source")
+        v = v.strip()
+        if not v or not v.startswith("/"):
+            raise ValueError("mounts.source must be an absolute host directory path")
+        return v
+
+    @field_validator("target")
+    @classmethod
+    def _val_target(cls, v: str) -> str:
+        _check_no_nul(v, "mounts.target")
+        v = v.strip().rstrip("/") or "/"
+        if not v.startswith("/"):
+            raise ValueError("mounts.target must be an absolute path inside the sandbox")
+        parts = [p for p in v.split("/") if p]
+        if any(p in {".", ".."} for p in parts):
+            raise ValueError("mounts.target must not contain '.' or '..' segments")
+        if v in _FORBIDDEN_MOUNT_TARGETS or any(v.startswith(f"{p}/") for p in ("/etc", "/proc", "/dev", "/sys", "/usr", "/bin", "/sbin", "/lib", "/lib64")):
+            raise ValueError(f"mounts.target {v!r} targets a protected system path")
+        return v
+
+
 class CreateSandboxRequest(BaseModel):
     template: str = "arcsand-general:latest"
     runtime: Literal["auto", "bwrap", "docker"] | None = None
     name: str | None = None
     metadata: dict[str, str] = Field(default_factory=dict)
     env: dict[str, str] = Field(default_factory=dict)
+    mounts: list[MountSpec] = Field(default_factory=list)
     resources: ResourceRequest | None = None
     idle_timeout: str | None = None
+
+    @field_validator("mounts")
+    @classmethod
+    def _val_mounts(cls, v: list[MountSpec]) -> list[MountSpec]:
+        if len(v) > MAX_MOUNTS:
+            raise ValueError(f"mounts supports at most {MAX_MOUNTS} entries")
+        seen_targets: set[str] = set()
+        for m in v:
+            if m.target in seen_targets:
+                raise ValueError(f"Duplicate mount target {m.target!r}")
+            seen_targets.add(m.target)
+        return v
 
     @field_validator("template")
     @classmethod

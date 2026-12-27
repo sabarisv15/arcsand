@@ -133,8 +133,8 @@ fi
 # 5. Verify live health and readiness endpoints
 ARCSAND_PORT="$(grep -E '^ARCSAND_PORT=' .env | tail -n 1 | cut -d'=' -f2 | tr -d '[:space:]' || true)"
 ARCSAND_PORT="${ARCSAND_PORT:-8085}"
-HEALTH_URL="http://127.0.0.1:${ARCSAND_PORT}/v1/health"
-READY_URL="http://127.0.0.1:${ARCSAND_PORT}/v1/ready"
+HEALTH_URL="http://127.0.0.1:${ARCSAND_PORT}/healthz"
+READY_URL="http://127.0.0.1:${ARCSAND_PORT}/readyz"
 
 echo "[INFO] Waiting for ArcSand API at ${HEALTH_URL}..."
 HEALTHY=0

@@ -139,8 +139,8 @@ $Port = "8085"
 $PortMatch = [regex]::Match($EnvContent, "(?m)^ARCSAND_PORT=(\d+)")
 if ($PortMatch.Success) { $Port = $PortMatch.Groups[1].Value }
 
-$HealthUrl = "http://127.0.0.1:$Port/v1/health"
-$ReadyUrl = "http://127.0.0.1:$Port/v1/ready"
+$HealthUrl = "http://127.0.0.1:$Port/healthz"
+$ReadyUrl = "http://127.0.0.1:$Port/readyz"
 Write-Host "[INFO] Waiting for ArcSand API at $HealthUrl..."
 
 $Healthy = $false

@@ -6,8 +6,8 @@ All management endpoints require `Authorization: Bearer <ARCSAND_API_TOKEN>`. Co
 
 | Method & Path | Auth | Idempotency-Key | Purpose |
 | --- | --- | --- | --- |
-| `GET /healthz` | None | No | Liveness check and active backend name |
-| `GET /readyz` | None | No | Readiness check and discovered templates |
+| `GET /healthz` (or `/v1/health`) | None | No | Liveness check and active backend name |
+| `GET /readyz` (or `/v1/ready`) | None | No | Readiness check and discovered templates |
 | `POST /auth/v1/sessions` | Password | No | Optional admin login returning management bearer token |
 | `GET /v1/templates` | Management | No | List available templates and SHA-256 digests |
 | `POST /v1/sandboxes` | Management | Required | Create a sandbox asynchronously (`202`, returns `sbx_...` + `op_...`) |
@@ -40,6 +40,7 @@ Requests violating these bounds fail immediately with `400 invalid_request`:
 | `name` | Up to 256 UTF-8 bytes, no NUL |
 | `metadata` | Up to 64 entries; keys <= 128 bytes; values <= 1024 bytes; 16 KiB total |
 | `env` | Up to 256 entries; keys <= 128 bytes; values <= 8192 bytes; 64 KiB total |
+| `mounts` | Up to 8 entries; absolute host `source` directory and sandbox `target`; read-only enforced by default (`ARCSAND_ALLOW_RW_MOUNTS=0`); optional `ARCSAND_ALLOWED_MOUNT_ROOTS` allowlist |
 | `resources.vcpu` | 1 to 32 |
 | `resources.memory_mib` | 512 to 65536 |
 | `resources.disk_mib` | 1 to 131072 |

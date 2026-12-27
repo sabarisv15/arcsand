@@ -18,6 +18,8 @@ MAX_ENV_ENTRIES = 256
 MAX_ENV_KEY_BYTES = 128
 MAX_ENV_VALUE_BYTES = 8192
 MAX_ENV_TOTAL_BYTES = 64 * 1024
+MAX_MOUNTS = 8
+DEFAULT_SKILLS_TARGET = "/home/user/.config/opencode/skills"
 MIN_VCPU = 1
 MAX_VCPU = 32
 MIN_MEMORY_MIB = 512
@@ -95,6 +97,21 @@ class ArcSandConfig:
     attach_token_ttl_secs: int = field(default_factory=lambda: _env_int("ARCSAND_ATTACH_TOKEN_TTL_SECS", 900))
     allow_network: bool = field(default_factory=lambda: _env_bool("ARCSAND_ALLOW_NETWORK", False))
     docker_network: str = field(default_factory=lambda: os.environ.get("ARCSAND_DOCKER_NETWORK", "none"))
+    allow_rw_mounts: bool = field(default_factory=lambda: _env_bool("ARCSAND_ALLOW_RW_MOUNTS", False))
+    allowed_mount_roots: tuple[Path, ...] = field(
+        default_factory=lambda: tuple(
+            Path(p.strip()).resolve()
+            for p in os.environ.get("ARCSAND_ALLOWED_MOUNT_ROOTS", "").split(os.pathsep)
+            if p.strip()
+        )
+    )
+    default_skills_dir: Path | None = field(
+        default_factory=lambda: (
+            Path(os.environ["ARCSAND_DEFAULT_SKILLS_DIR"].strip()).resolve()
+            if os.environ.get("ARCSAND_DEFAULT_SKILLS_DIR", "").strip()
+            else None
+        )
+    )
     paddleocr_service_url: str = field(
         default_factory=lambda: os.environ.get("CYBERARC_PADDLEOCRVL_SERVICE_URL", "http://127.0.0.1:8119")
     )

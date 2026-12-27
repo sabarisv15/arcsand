@@ -55,6 +55,7 @@ class StateStore:
                     name TEXT,
                     metadata_json TEXT NOT NULL,
                     env_json TEXT NOT NULL,
+                    mounts_json TEXT NOT NULL DEFAULT '[]',
                     resources_json TEXT NOT NULL,
                     idle_timeout_secs INTEGER NOT NULL,
                     backend_ref TEXT,
@@ -100,6 +101,9 @@ class StateStore:
                 );
                 """
             )
+            cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(sandboxes)").fetchall()}
+            if "mounts_json" not in cols:
+                self._conn.execute("ALTER TABLE sandboxes ADD COLUMN mounts_json TEXT NOT NULL DEFAULT '[]'")
             self._conn.commit()
 
     # ── Idempotency ──────────────────────────────────────────────────────────
@@ -142,9 +146,9 @@ class StateStore:
                 """
                 INSERT INTO sandboxes(
                     sandbox_id, template, template_digest, runtime, state, name,
-                    metadata_json, env_json, resources_json, idle_timeout_secs,
+                    metadata_json, env_json, mounts_json, resources_json, idle_timeout_secs,
                     backend_ref, created_at, updated_at, last_activity_ts
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     record["sandbox_id"],
@@ -155,6 +159,7 @@ class StateStore:
                     record.get("name"),
                     json.dumps(record.get("metadata", {})),
                     json.dumps(record.get("env", {})),
+                    json.dumps(record.get("mounts", [])),
                     json.dumps(record.get("resources", {})),
                     int(record["idle_timeout_secs"]),
                     record.get("backend_ref"),
@@ -175,6 +180,7 @@ class StateStore:
             "name": row["name"],
             "metadata": json.loads(row["metadata_json"]),
             "env": json.loads(row["env_json"]),
+            "mounts": json.loads(row["mounts_json"]) if "mounts_json" in row.keys() and row["mounts_json"] else [],
             "resources": json.loads(row["resources_json"]),
             "idle_timeout_secs": int(row["idle_timeout_secs"]),
             "backend_ref": row["backend_ref"],

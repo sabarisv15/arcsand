@@ -32,6 +32,7 @@ from ..auth import (
 )
 from ..config import (
     ArcSandConfig,
+    DEFAULT_SKILLS_TARGET,
     MAX_STREAM_RETAINED_EVENTS,
     PROCESS_RETENTION_SECS,
 )
@@ -464,6 +465,7 @@ def create_app(config: ArcSandConfig | None = None) -> FastAPI:
             "state": sbx["state"],
             "name": sbx["name"],
             "metadata": sbx["metadata"],
+            "mounts": sbx.get("mounts", []),
             "resources": sbx["resources"],
             "idle_timeout_secs": sbx["idle_timeout_secs"],
             "created_at": sbx["created_at"],
@@ -473,10 +475,12 @@ def create_app(config: ArcSandConfig | None = None) -> FastAPI:
     # ── Health & Auth ────────────────────────────────────────────────────────
 
     @app.get("/healthz")
+    @app.get("/v1/health")
     async def healthz() -> dict[str, Any]:
         return {"status": "ok", "version": __version__, "backend": svc.backend.name}
 
     @app.get("/readyz")
+    @app.get("/v1/ready")
     async def readyz() -> dict[str, Any]:
         return {
             "ready": True,
@@ -523,6 +527,34 @@ def create_app(config: ArcSandConfig | None = None) -> FastAPI:
             if body.resources.disk_mib and body.resources.disk_mib > cfg.max_disk_mib:
                 return _api_error(400, "invalid_request", f"resources.disk_mib exceeds maximum {cfg.max_disk_mib}")
 
+        resolved_mounts: list[dict[str, Any]] = []
+        explicit_targets: set[str] = set()
+        for m in body.mounts:
+            if not m.read_only and not cfg.allow_rw_mounts:
+                return _api_error(
+                    400,
+                    "invalid_request",
+                    "Read-write mounts are disabled by default; set read_only=true or enable ARCSAND_ALLOW_RW_MOUNTS=1",
+                )
+            src_real = Path(m.source).resolve()
+            if not src_real.is_dir():
+                return _api_error(400, "invalid_request", f"Mount source directory does not exist: {m.source}")
+            if cfg.allowed_mount_roots:
+                allowed = any(src_real == root or root in src_real.parents for root in cfg.allowed_mount_roots)
+                if not allowed:
+                    return _api_error(
+                        403,
+                        "forbidden",
+                        f"Mount source {m.source!r} is outside ARCSAND_ALLOWED_MOUNT_ROOTS",
+                    )
+            resolved_mounts.append({"source": str(src_real), "target": m.target, "read_only": m.read_only})
+            explicit_targets.add(m.target)
+
+        if cfg.default_skills_dir and cfg.default_skills_dir.is_dir() and DEFAULT_SKILLS_TARGET not in explicit_targets:
+            resolved_mounts.append(
+                {"source": str(cfg.default_skills_dir), "target": DEFAULT_SKILLS_TARGET, "read_only": True}
+            )
+
         fp = request_fingerprint("POST", "/v1/sandboxes", payload)
         status, cached_code, cached_body = svc.store.get_idempotency(idem, fp)
         if status == "conflict":
@@ -545,6 +577,7 @@ def create_app(config: ArcSandConfig | None = None) -> FastAPI:
                 "name": body.name,
                 "metadata": body.metadata,
                 "env": body.env,
+                "mounts": resolved_mounts,
                 "resources": body.resources.model_dump() if body.resources else {"vcpu": None, "memory_mib": None, "disk_mib": None},
                 "idle_timeout_secs": idle_secs,
             }

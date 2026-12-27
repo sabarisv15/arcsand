@@ -6,8 +6,15 @@ ArcSand ships two production templates matched to Arc Harness (General) and Cybe
 
 | Template | Default Resources | Stack Highlights |
 | --- | --- | --- |
-| `arcsand-general:latest` | 2 vCPU, 2048 MiB RAM, 8192 MiB disk | Ubuntu 26.04, Python 3.12–3.14, Node.js v20.20.2, Arc Harness v2.6.7, PyMuPDF 2.3 + pymupdf-layout 2.3, pdfplumber 0.11.11, PaddleOCR 3.8.0 (PaddleOCR-VL-1.8), WeasyPrint 70.0, LibreOffice, Poppler, Noto Tamil & Latin fonts, Bubblewrap |
-| `arcsand-cyber:latest` | 4 vCPU, 4096 MiB RAM, 16384 MiB disk | Everything in `arcsand-general` plus local loopback PostgreSQL, `psycopg[binary]` 3.3.11, `bcrypt` 5.1.0, and Cyber-Arc environment defaults |
+| `arcsand-general:latest` | 2 vCPU, 2048 MiB RAM, 8192 MiB disk | Ubuntu 26.04, Python 3.12–3.14, Node.js v20.20.2, Arc Harness v2.6.7, PyMuPDF 2.3 + pymupdf-layout 2.3, pdfplumber 0.11.11, `pdf2image` 1.17.1, `markdown` 3.11.5, PaddleOCR 3.8.0 (PaddleOCR-VL-1.8), WeasyPrint 70.0, LibreOffice, Poppler, Noto Tamil & Latin fonts, Bubblewrap |
+| `arcsand-cyber:latest` | 4 vCPU, 4096 MiB RAM, 16384 MiB disk | Everything in `arcsand-general` plus pre-initialized local loopback PostgreSQL (`arcsand-init-postgres`), `psycopg[binary]` 3.3.11, `bcrypt` 5.1.0, and Cyber-Arc environment defaults |
+
+## Skills Attachment (Read-Only Mounts)
+
+Skills remain in the harness repository as the single source of truth and are attached read-only at sandbox creation time:
+
+- **Per-sandbox API mount:** Pass `mounts: [{"source": "/path/to/harness/skills", "target": "/home/user/.config/opencode/skills", "read_only": true}]` to `POST /v1/sandboxes`.
+- **Operator default:** Set `ARCSAND_DEFAULT_SKILLS_DIR=/path/to/harness/skills` in `.env` to auto-attach skills read-only in every new sandbox.
 
 ## Forwarded Local Model Endpoints
 

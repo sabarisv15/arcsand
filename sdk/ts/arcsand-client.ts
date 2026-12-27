@@ -10,11 +10,18 @@ export interface ArcSandClientOptions {
   apiToken: string
 }
 
+export interface MountSpec {
+  source: string
+  target: string
+  read_only?: boolean
+}
+
 export interface CreateSandboxOptions {
   template?: string
   name?: string
   metadata?: Record<string, string>
   env?: Record<string, string>
+  mounts?: MountSpec[]
   resources?: { vcpu?: number; memory_mib?: number; disk_mib?: number }
   idle_timeout?: string
 }

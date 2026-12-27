@@ -77,6 +77,9 @@ class DockerBackend(RuntimeBackend):
         ]
         for k, v in sandbox.get("env", {}).items():
             args.extend(["-e", f"{k}={v}"])
+        for m in sandbox.get("mounts", []):
+            mode = "ro" if m.get("read_only", True) else "rw"
+            args.extend(["-v", f"{m['source']}:{m['target']}:{mode}"])
         args.extend([image, "sleep", "infinity"])
         await self._run_docker(*args)
         return cname

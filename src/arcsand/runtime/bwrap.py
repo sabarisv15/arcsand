@@ -138,6 +138,13 @@ class BwrapBackend(RuntimeBackend):
         argv.extend(["--bind", str(home), "/home/user"])
         argv.extend(["--bind", str(work), "/workspace"])
 
+        # Attach session-scoped host mounts (e.g., read-only skills directory).
+        for m in sandbox.get("mounts", []):
+            src = m["source"]
+            dst = m["target"]
+            flag = "--ro-bind" if m.get("read_only", True) else "--bind"
+            argv.extend([flag, src, dst])
+
         guest_cwd = cwd or "/workspace"
         if guest_cwd.startswith("/workspace") or guest_cwd.startswith("/tmp") or guest_cwd.startswith("/home/user"):
             argv.extend(["--chdir", guest_cwd])

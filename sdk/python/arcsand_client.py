@@ -100,6 +100,7 @@ class ArcSandClient:
         name: str | None = None,
         metadata: dict[str, str] | None = None,
         env: dict[str, str] | None = None,
+        mounts: list[dict[str, Any]] | None = None,
         resources: dict[str, int] | None = None,
         idle_timeout: str | None = None,
         idempotency_key: str | None = None,
@@ -111,6 +112,8 @@ class ArcSandClient:
             body["metadata"] = metadata
         if env:
             body["env"] = env
+        if mounts:
+            body["mounts"] = mounts
         if resources:
             body["resources"] = resources
         if idle_timeout:
