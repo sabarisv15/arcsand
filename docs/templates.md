@@ -18,11 +18,11 @@ Skills remain in the harness repository as the single source of truth and are at
 
 ## Forwarded Local Model Endpoints
 
-Both templates and both runtime backends forward the local 3-tier document intelligence service URLs:
+Both templates and both runtime backends forward configurable local document-intelligence and model service URLs (model-agnostic — compatible with any OpenAI-compatible Vision/LLM server):
 
 - `CYBERARC_PADDLEOCRVL_SERVICE_URL=http://127.0.0.1:8119` (Tier-2 PaddleOCR-VL-1.8)
-- `CYBERARC_VLM_FALLBACK_URL=http://127.0.0.1:8080/v1` (Tier-3 Muse Glimmer 1.5)
-- `CYBERARC_VLM_FALLBACK_MODEL=muse-glimmer-1.5`
+- `CYBERARC_VLM_FALLBACK_URL=http://127.0.0.1:8080/v1` (Tier-3 OpenAI-compatible Vision LLM endpoint)
+- `CYBERARC_VLM_FALLBACK_MODEL=<your-vlm-model-id>` (Operator-configured model identifier)
 
 PaddleOCR-VL-1.8 is configured as the sole default Tier-2 OCR engine across both templates.
 
