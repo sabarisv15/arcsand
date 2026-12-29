@@ -13,23 +13,35 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Set up Python 3.13
-        uses: actions/setup-python@v5
+      # Keep in sync with .python-version, pyproject.toml and Dockerfile.api
+      # (scripts/verify-arcsand.sh enforces this).
+      - name: Set up Python 3.14
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.14"
 
-      - name: Install Bubblewrap and ArcSand dependencies
+      - name: Install Bubblewrap and hash-pinned ArcSand dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends bubblewrap
-          pip install --no-cache-dir -e .
+          # Ubuntu 24.04+ runners restrict unprivileged user namespaces through AppArmor;
+          # Bubblewrap needs them for the live isolation tests.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          python -m pip install --no-cache-dir --require-hashes -r requirements.lock
+          python -m pip install --no-cache-dir --no-deps -e .
 
       - name: Run ArcSand integrity verifier
         run: bash scripts/verify-arcsand.sh
 
-      - name: Run live end-to-end Bubblewrap and SSE test suite
-        run: python3 -m unittest discover -s tests -p "test_*.py" -v
+      - name: Host readiness (Bubblewrap must be usable, fail closed otherwise)
+        run: ARCSAND_BACKEND=bwrap python -m arcsand.cli check
+
+      - name: Run full test suite (live Bubblewrap E2E and security probes, Docker contract, installers)
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Live security probe against a real server (curl)
+        run: bash scripts/security-probe.sh

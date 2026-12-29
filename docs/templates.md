@@ -13,18 +13,26 @@ ArcSand ships two production templates matched to Arc Harness (General) and Cybe
 
 Skills remain in the harness repository as the single source of truth and are attached read-only at sandbox creation time:
 
-- **Per-sandbox API mount:** Pass `mounts: [{"source": "/path/to/harness/skills", "target": "/home/user/.config/opencode/skills", "read_only": true}]` to `POST /v1/sandboxes`.
 - **Operator default:** Set `ARCSAND_DEFAULT_SKILLS_DIR=/path/to/harness/skills` in `.env` to auto-attach skills read-only in every new sandbox.
+- **Per-sandbox API mount:** Pass `mounts: [{"source": "/path/to/harness/skills", "target": "/home/user/.config/opencode/skills", "read_only": true}]` to `POST /v1/sandboxes`. The source must be inside `ARCSAND_ALLOWED_MOUNT_ROOTS`; without that setting every caller-supplied mount is rejected.
+
+Only templates in this directory can be started. `POST /v1/sandboxes` rejects any other `template` value, so a caller cannot make ArcSand run an arbitrary image.
 
 ## Forwarded Local Model Endpoints
 
 Both templates and both runtime backends forward configurable local document-intelligence and model service URLs (model-agnostic — compatible with any OpenAI-compatible Vision/LLM server):
 
-- `CYBERARC_PADDLEOCRVL_SERVICE_URL=http://127.0.0.1:8119` (Tier-2 PaddleOCR-VL-1.8)
-- `CYBERARC_VLM_FALLBACK_URL=http://127.0.0.1:8080/v1` (Tier-3 OpenAI-compatible Vision LLM endpoint)
-- `CYBERARC_VLM_FALLBACK_MODEL=<your-vlm-model-id>` (Operator-configured model identifier)
+- `ARCSAND_OCR_SERVICE_URL=http://127.0.0.1:8119` (Tier-2 PaddleOCR-VL-1.8)
+- `ARCSAND_VLM_FALLBACK_URL=http://127.0.0.1:8080/v1` (Tier-3 OpenAI-compatible Vision LLM endpoint)
+- `ARCSAND_VLM_FALLBACK_MODEL=<your-vlm-model-id>` (Operator-configured model identifier)
+
+Inside sandboxes the same values are also exported under the former names (`CYBERARC_PADDLEOCRVL_SERVICE_URL`, `CYBERARC_VLM_FALLBACK_URL`, `CYBERARC_VLM_FALLBACK_MODEL`) for existing harness skills; disable that with `ARCSAND_LEGACY_ENV_ALIASES=0`. The VLM API key (`ARCSAND_VLM_FALLBACK_KEY`) is never exported unless the operator sets `ARCSAND_FORWARD_VLM_KEY=1`.
 
 PaddleOCR-VL-1.8 is configured as the sole default Tier-2 OCR engine across both templates.
+
+## Supply Chain
+
+Template builds do not pipe remote scripts into a shell. The Arc Harness (OpenCode v2.6.7) release archive and the Node.js v20.20.2 tarball are downloaded from fixed versioned URLs and verified against SHA-256 values pinned in the Dockerfiles (`OPENCODE_SHA256_X64`, `OPENCODE_SHA256_ARM64`, `NODE_SHA256_X64`, `NODE_SHA256_ARM64`); a mismatch fails the build. Commands start in `/workspace` (`/home/user/workspace` remains as a symlink).
 
 ## Building Templates
 

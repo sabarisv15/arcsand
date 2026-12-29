@@ -1,9 +1,14 @@
+# ArcSand control-plane API image.
+# Python version is standardized with pyproject.toml (requires-python), .python-version and CI.
 FROM python:3.14-slim
 
 ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
     ARCSAND_HOST=0.0.0.0 \
     ARCSAND_PORT=8085 \
-    ARCSAND_DATA_DIR=/var/lib/arcsand
+    ARCSAND_BACKEND=docker \
+    ARCSAND_DATA_DIR=/var/lib/arcsand \
+    ARCSAND_TEMPLATES_DIR=/opt/arcsand/templates
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bubblewrap \
@@ -12,11 +17,34 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     docker.io \
     && rm -rf /var/lib/apt/lists/*
 
+# Unprivileged service account. The API never needs root inside the container.
+RUN groupadd --system --gid 10001 arcsand \
+    && useradd --system --uid 10001 --gid arcsand --home-dir /var/lib/arcsand --shell /usr/sbin/nologin arcsand \
+    && mkdir -p /var/lib/arcsand /opt/arcsand \
+    && chown -R arcsand:arcsand /var/lib/arcsand
+
 WORKDIR /opt/arcsand
-COPY pyproject.toml README.md ./
+
+# Exact, hash-verified dependency set first (cached layer), then the package itself.
+COPY requirements.lock ./
+RUN pip install --no-cache-dir --require-hashes -r requirements.lock
+
+COPY pyproject.toml README.md LICENSE NOTICE ./
 COPY src/ ./src/
 COPY templates/ ./templates/
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir --no-deps .
+
+# Docker socket access: the Docker backend talks to the host daemon through the bind-mounted
+# /var/run/docker.sock. That socket is owned by root:<docker gid> with mode 0660, so the
+# non-root user must be given that group at run time. docker-compose.yml does this with
+# `group_add: ["${DOCKER_SOCKET_GID:-0}"]`; the installers detect the gid and write
+# DOCKER_SOCKET_GID to .env. With plain `docker run`, pass
+#   --group-add "$(stat -c %g /var/run/docker.sock)"
+# Volumes created by pre-1.0 images that ran as root need a one-time
+#   docker compose run --rm --user 0 arcsand-api chown -R 10001:10001 /var/lib/arcsand
+USER arcsand:arcsand
 
 EXPOSE 8085
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8085/healthz >/dev/null || exit 1
 CMD ["arcsand", "serve", "--host", "0.0.0.0", "--port", "8085"]

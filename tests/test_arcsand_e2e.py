@@ -50,6 +50,8 @@ class ArcSandEndToEndTests(unittest.TestCase):
             token_secret=cls.secret,
             admin_email="root@local",
             admin_password="test-password-123",
+            # Host mounts are denied by default; this suite mounts fixtures from its temp dir.
+            allowed_mount_roots=(Path(cls.tmpdir.name).resolve(),),
         )
         app = create_app(cls.config)
         uv_cfg = uvicorn.Config(app, host="127.0.0.1", port=cls.port, log_level="warning")
@@ -105,6 +107,9 @@ class ArcSandEndToEndTests(unittest.TestCase):
 
         code, ready = self._raw_http("GET", "/readyz")
         self.assertEqual(code, 200)
+        self.assertTrue(ready["ready"])
+        self.assertEqual(ready["reasons"], [])
+        self.assertTrue(ready["checks"]["bwrap_executes"])
         self.assertIn("arcsand-general:latest", ready["templates"])
         self.assertIn("arcsand-cyber:latest", ready["templates"])
 
@@ -185,10 +190,18 @@ class ArcSandEndToEndTests(unittest.TestCase):
             # Box A reads its own file, env, and forwarded PaddleOCR endpoint
             res_a = self.client.run_command(
                 sbx_a["sandbox_id"],
-                ["sh", "-c", 'cat /workspace/secret.txt; printf "|%s|%s" "$SECRET_TAG" "$CYBERARC_PADDLEOCRVL_SERVICE_URL"'],
+                [
+                    "sh",
+                    "-c",
+                    'cat /workspace/secret.txt; printf "|%s|%s|%s" "$SECRET_TAG" "$ARCSAND_OCR_SERVICE_URL" '
+                    '"$CYBERARC_PADDLEOCRVL_SERVICE_URL"',
+                ],
             )
             self.assertEqual(res_a.exit_code, 0)
-            self.assertEqual(res_a.stdout_text, "top-secret-alpha|ALPHA_ONLY|http://127.0.0.1:8119")
+            self.assertEqual(
+                res_a.stdout_text,
+                "top-secret-alpha|ALPHA_ONLY|http://127.0.0.1:8119|http://127.0.0.1:8119",
+            )
 
             # Box B MUST NOT see Box A's file or env
             res_b = self.client.run_command(

@@ -20,6 +20,9 @@ MAX_ENV_VALUE_BYTES = 8192
 MAX_ENV_TOTAL_BYTES = 64 * 1024
 MAX_MOUNTS = 8
 DEFAULT_SKILLS_TARGET = "/home/user/.config/opencode/skills"
+# Working directory and writable roots every backend exposes to sandboxed processes.
+SANDBOX_WORKDIR = "/workspace"
+SANDBOX_WRITABLE_ROOTS = ("/workspace", "/tmp", "/home/user")
 MIN_VCPU = 1
 MAX_VCPU = 32
 MIN_MEMORY_MIB = 512
@@ -44,6 +47,23 @@ def _env_bool(name: str, default: bool) -> bool:
     if not raw:
         return default
     return raw in {"1", "true", "yes", "on", "enabled"}
+
+
+def _env_first(names: tuple[str, ...], default: str) -> str:
+    """Return the first non-empty value among ``names`` (new name first, deprecated aliases after)."""
+    for name in names:
+        raw = os.environ.get(name, "").strip()
+        if raw:
+            return raw
+    return default
+
+
+def _env_paths(name: str) -> tuple[Path, ...]:
+    return tuple(
+        Path(p.strip()).resolve()
+        for p in os.environ.get(name, "").split(os.pathsep)
+        if p.strip()
+    )
 
 
 def detect_backend(requested: str) -> str:
@@ -98,13 +118,17 @@ class ArcSandConfig:
     allow_network: bool = field(default_factory=lambda: _env_bool("ARCSAND_ALLOW_NETWORK", False))
     docker_network: str = field(default_factory=lambda: os.environ.get("ARCSAND_DOCKER_NETWORK", "none"))
     allow_rw_mounts: bool = field(default_factory=lambda: _env_bool("ARCSAND_ALLOW_RW_MOUNTS", False))
+    # Host directories API callers may mount into sandboxes. Empty (the default) denies every
+    # caller-supplied mount; only the operator-configured default skills directory is attached.
     allowed_mount_roots: tuple[Path, ...] = field(
-        default_factory=lambda: tuple(
-            Path(p.strip()).resolve()
-            for p in os.environ.get("ARCSAND_ALLOWED_MOUNT_ROOTS", "").split(os.pathsep)
-            if p.strip()
-        )
+        default_factory=lambda: _env_paths("ARCSAND_ALLOWED_MOUNT_ROOTS")
     )
+    # Bubblewrap refuses to run sandboxes when a namespace it relies on (pid, ipc, uts, and net
+    # unless networking is allowed) cannot be created. Set to accept the weaker isolation.
+    allow_degraded_bwrap: bool = field(default_factory=lambda: _env_bool("ARCSAND_ALLOW_DEGRADED_BWRAP", False))
+    # Extra host directories bound read-only into Bubblewrap sandboxes (for example a tool
+    # prefix under /opt). Nothing outside the OS runtime directories is exposed by default.
+    bwrap_ro_binds: tuple[Path, ...] = field(default_factory=lambda: _env_paths("ARCSAND_BWRAP_RO_BINDS"))
     default_skills_dir: Path | None = field(
         default_factory=lambda: (
             Path(os.environ["ARCSAND_DEFAULT_SKILLS_DIR"].strip()).resolve()
@@ -112,18 +136,54 @@ class ArcSandConfig:
             else None
         )
     )
-    paddleocr_service_url: str = field(
-        default_factory=lambda: os.environ.get("CYBERARC_PADDLEOCRVL_SERVICE_URL", "http://127.0.0.1:8119")
+    # OCR / vision endpoints forwarded into sandboxes. The CYBERARC_* names are deprecated
+    # aliases read only when the ARCSAND_* variable is unset.
+    ocr_service_url: str = field(
+        default_factory=lambda: _env_first(
+            ("ARCSAND_OCR_SERVICE_URL", "CYBERARC_PADDLEOCRVL_SERVICE_URL"), "http://127.0.0.1:8119"
+        )
     )
     vlm_fallback_url: str = field(
-        default_factory=lambda: os.environ.get("CYBERARC_VLM_FALLBACK_URL", "http://127.0.0.1:8080/v1")
-    )
-    vlm_fallback_key: str = field(
-        default_factory=lambda: os.environ.get("CYBERARC_VLM_FALLBACK_KEY", "arcnave-local")
+        default_factory=lambda: _env_first(
+            ("ARCSAND_VLM_FALLBACK_URL", "CYBERARC_VLM_FALLBACK_URL"), "http://127.0.0.1:8080/v1"
+        )
     )
     vlm_fallback_model: str = field(
-        default_factory=lambda: os.environ.get("CYBERARC_VLM_FALLBACK_MODEL", "muse-glimmer-1.5")
+        default_factory=lambda: _env_first(
+            ("ARCSAND_VLM_FALLBACK_MODEL", "CYBERARC_VLM_FALLBACK_MODEL"), "muse-glimmer-1.5"
+        )
     )
+    # The VLM key is a credential: it has no default and is never handed to sandboxed code
+    # unless the operator opts in with ARCSAND_FORWARD_VLM_KEY=1.
+    vlm_fallback_key: str = field(
+        default_factory=lambda: _env_first(("ARCSAND_VLM_FALLBACK_KEY", "CYBERARC_VLM_FALLBACK_KEY"), "")
+    )
+    forward_vlm_key: bool = field(default_factory=lambda: _env_bool("ARCSAND_FORWARD_VLM_KEY", False))
+    # Also export the endpoints under the CYBERARC_* names the bundled harness skills read.
+    legacy_env_aliases: bool = field(default_factory=lambda: _env_bool("ARCSAND_LEGACY_ENV_ALIASES", True))
+
+    @property
+    def paddleocr_service_url(self) -> str:
+        """Deprecated alias of :attr:`ocr_service_url`."""
+        return self.ocr_service_url
+
+    def sandbox_service_env(self) -> dict[str, str]:
+        """Service endpoints injected into every sandbox process."""
+        env = {
+            "ARCSAND_OCR_SERVICE_URL": self.ocr_service_url,
+            "ARCSAND_VLM_FALLBACK_URL": self.vlm_fallback_url,
+            "ARCSAND_VLM_FALLBACK_MODEL": self.vlm_fallback_model,
+        }
+        forward_key = self.forward_vlm_key and bool(self.vlm_fallback_key)
+        if forward_key:
+            env["ARCSAND_VLM_FALLBACK_KEY"] = self.vlm_fallback_key
+        if self.legacy_env_aliases:
+            env["CYBERARC_PADDLEOCRVL_SERVICE_URL"] = self.ocr_service_url
+            env["CYBERARC_VLM_FALLBACK_URL"] = self.vlm_fallback_url
+            env["CYBERARC_VLM_FALLBACK_MODEL"] = self.vlm_fallback_model
+            if forward_key:
+                env["CYBERARC_VLM_FALLBACK_KEY"] = self.vlm_fallback_key
+        return env
 
     def resolved_backend(self) -> str:
         return detect_backend(self.backend)

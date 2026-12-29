@@ -10,11 +10,10 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
-import hashlib
 import json
+import logging
 import secrets
 import time
-import tomllib
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -51,7 +50,17 @@ from ..runtime.base import ProcessHandle, RuntimeBackend
 from ..runtime.bwrap import BwrapBackend
 from ..runtime.docker_backend import DockerBackend
 from ..store import StateStore, request_fingerprint
+from ..templates import discover_templates
 from ..version import __version__
+
+
+_log = logging.getLogger("arcsand.api")
+
+IDLE_RECONCILE_INTERVAL_SECS = 30.0
+
+
+class UnknownTemplateError(ValueError):
+    """The requested template is not one of the templates discovered on this host."""
 
 
 def _new_id(prefix: str) -> str:
@@ -122,48 +131,57 @@ class ArcSandService:
         self.sessions: dict[str, LiveSession] = {}
         self._bg_tasks: set[asyncio.Task[Any]] = set()
         self._idle_task: asyncio.Task[None] | None = None
+        self._auto_suspending: set[str] = set()
 
     def _track(self, task: asyncio.Task[Any]) -> None:
         self._bg_tasks.add(task)
         task.add_done_callback(self._bg_tasks.discard)
 
     def discover_templates(self) -> list[dict[str, Any]]:
-        templates: list[dict[str, Any]] = []
-        tdir = self.config.templates_dir
-        if not tdir.exists():
-            return templates
-        for child in sorted(tdir.iterdir()):
-            manifest = child / "template.toml"
-            dockerfile = child / "Dockerfile"
-            if not manifest.is_file():
-                continue
-            parsed = tomllib.loads(manifest.read_text(encoding="utf-8"))
-            h = hashlib.sha256()
-            h.update(manifest.read_bytes())
-            if dockerfile.is_file():
-                h.update(dockerfile.read_bytes())
-            req = child / "requirements.txt"
-            if req.is_file():
-                h.update(req.read_bytes())
-            meta = parsed.get("metadata", {})
-            templates.append(
-                {
-                    "name": meta.get("name", child.name),
-                    "reference": f"{meta.get('name', child.name)}:latest",
-                    "description": meta.get("description", ""),
-                    "digest": f"sha256:{h.hexdigest()}",
-                    "base_os": meta.get("base_os", "ubuntu:26.04"),
-                    "defaults": parsed.get("resources", {}),
-                }
-            )
-        return templates
+        return discover_templates(self.config.templates_dir)
+
+    def resolve_template(self, template_ref: str) -> dict[str, Any]:
+        """Map a caller-supplied template to a discovered template (strict allowlist).
+
+        Accepts exactly the template name, its ``<name>:latest`` reference, or its content
+        digest. Anything else, including registry-qualified image references and other tags, is
+        rejected so callers can never make the backend run an arbitrary image.
+        """
+        for t in self.discover_templates():
+            if template_ref in (t["name"], t["reference"], t["digest"]):
+                return t
+        raise UnknownTemplateError(template_ref)
 
     def resolve_template_digest(self, template_ref: str) -> str:
-        base_name = template_ref.split(":", 1)[0]
-        for t in self.discover_templates():
-            if template_ref in {t["reference"], t["name"], t["digest"]} or base_name == t["name"]:
-                return t["digest"]
-        return f"sha256:{hashlib.sha256(template_ref.encode('utf-8')).hexdigest()}"
+        return self.resolve_template(template_ref)["digest"]
+
+    async def readiness(self) -> dict[str, Any]:
+        """Real readiness: the backend must be able to start a sandbox right now."""
+        templates = [t["reference"] for t in self.discover_templates()]
+        reasons: list[str] = []
+        try:
+            if isinstance(self.backend, DockerBackend):
+                report = await self.backend.readiness(templates)
+            else:
+                report = await self.backend.readiness()
+        except Exception as exc:  # noqa: BLE001 - surfaced as a readiness diagnostic
+            report = {"ready": False, "checks": {}, "reasons": [f"backend readiness probe failed: {exc}"]}
+        reasons.extend(report.get("reasons", []))
+        if not templates:
+            reasons.append(f"no sandbox templates found in {self.config.templates_dir}")
+        try:
+            self.store.list_sandboxes(limit=1)
+            store_ok = True
+        except Exception as exc:  # noqa: BLE001 - surfaced as a readiness diagnostic
+            store_ok = False
+            reasons.append(f"state store unavailable: {exc}")
+        return {
+            "ready": not reasons,
+            "backend": self.backend.name,
+            "templates": templates,
+            "checks": {**report.get("checks", {}), "state_store": store_ok},
+            "reasons": reasons,
+        }
 
     async def start_background_loops(self) -> None:
         self._idle_task = asyncio.create_task(self._idle_reconciler())
@@ -179,17 +197,45 @@ class ArcSandService:
             await asyncio.gather(*self._bg_tasks, return_exceptions=True)
         self.store.close()
 
-    async def _idle_reconciler(self) -> None:
+    def reconcile_idle_once(self, now: float | None = None) -> list[str]:
+        """Queue auto-suspend for every idle running sandbox, walking all pages of the store."""
+        now = time.time() if now is None else now
+        queued: list[str] = []
+        cursor: str | None = None
         while True:
-            await asyncio.sleep(30)
-            now = time.time()
-            sandboxes, _ = self.store.list_sandboxes(limit=200)
+            sandboxes, cursor = self.store.list_sandboxes(limit=200, cursor=cursor)
             for sbx in sandboxes:
-                if sbx["state"] == "running":
-                    if now - sbx["last_activity_ts"] >= sbx["idle_timeout_secs"]:
-                        op_id = _new_id("op")
-                        self.store.create_operation(op_id, sbx["sandbox_id"], "auto_suspend", "running")
-                        self._track(asyncio.create_task(self._run_suspend(sbx["sandbox_id"], op_id)))
+                if sbx["state"] != "running":
+                    continue
+                if now - sbx["last_activity_ts"] < sbx["idle_timeout_secs"]:
+                    continue
+                sandbox_id = sbx["sandbox_id"]
+                if sandbox_id in self._auto_suspending:
+                    continue  # a previous sweep's suspend is still in flight
+                try:
+                    op_id = _new_id("op")
+                    self.store.create_operation(op_id, sandbox_id, "auto_suspend", "running")
+                    self._auto_suspending.add(sandbox_id)
+                    task = asyncio.create_task(self._run_suspend(sandbox_id, op_id))
+                    task.add_done_callback(lambda _t, sid=sandbox_id: self._auto_suspending.discard(sid))
+                    self._track(task)
+                    queued.append(sandbox_id)
+                except Exception:  # noqa: BLE001 - one bad sandbox must not stop the sweep
+                    self._auto_suspending.discard(sandbox_id)
+                    _log.exception("auto-suspend scheduling failed for %s", sandbox_id)
+            if not cursor:
+                return queued
+
+    async def _idle_reconciler(self) -> None:
+        """Background sweep. Any failure is logged and the loop keeps running."""
+        while True:
+            await asyncio.sleep(IDLE_RECONCILE_INTERVAL_SECS)
+            try:
+                self.reconcile_idle_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001 - the reconciler must survive transient errors
+                _log.exception("idle reconciler sweep failed; retrying in %ss", IDLE_RECONCILE_INTERVAL_SECS)
 
     async def _run_create(self, sandbox_id: str, op_id: str) -> None:
         self.store.update_operation(op_id, "running")
@@ -226,6 +272,7 @@ class ArcSandService:
             self.store.update_sandbox(sandbox_id, state="suspended", backend_ref=snap_ref)
             self.store.update_operation(op_id, "succeeded")
         except Exception as exc:
+            _log.warning("suspend of %s failed: %s", sandbox_id, exc)
             self.store.update_operation(op_id, "failed", {"code": "suspend_failed", "message": str(exc)})
 
     async def _run_wake(self, sandbox_id: str, op_id: str, prev_state: str) -> None:
@@ -370,8 +417,7 @@ class ArcSandService:
                 {"type": "error", "code": "execution_error", "message": str(exc), "retryable": False},
             )
         finally:
-            if isinstance(self.backend, BwrapBackend):
-                self.backend.unregister_process(sess.sandbox_id, sess.session_id)
+            self.backend.unregister_process(sess.sandbox_id, sess.session_id)
             self._close_subscribers(sess)
 
 
@@ -481,12 +527,9 @@ def create_app(config: ArcSandConfig | None = None) -> FastAPI:
 
     @app.get("/readyz")
     @app.get("/v1/ready")
-    async def readyz() -> dict[str, Any]:
-        return {
-            "ready": True,
-            "backend": svc.backend.name,
-            "templates": [t["reference"] for t in svc.discover_templates()],
-        }
+    async def readyz() -> JSONResponse:
+        report = await svc.readiness()
+        return JSONResponse(status_code=200 if report["ready"] else 503, content=report)
 
     @app.post("/auth/v1/sessions")
     async def auth_session(body: AuthSessionRequest) -> dict[str, Any]:
@@ -519,6 +562,24 @@ def create_app(config: ArcSandConfig | None = None) -> FastAPI:
         idem = _require_idem_key(idempotency_key)
         payload = body.model_dump()
 
+        try:
+            template = svc.resolve_template(body.template)
+        except UnknownTemplateError:
+            return _api_error(
+                400,
+                "invalid_request",
+                f"Unknown template {body.template!r}; use one of the templates listed by GET /v1/templates",
+                details=[{"key": "field", "value": "template"}],
+            )
+
+        if body.runtime not in (None, "auto", svc.backend.name):
+            return _api_error(
+                400,
+                "invalid_request",
+                f"runtime {body.runtime!r} is not available; this server runs the {svc.backend.name!r} backend",
+                details=[{"key": "field", "value": "runtime"}],
+            )
+
         if body.resources:
             if body.resources.vcpu and body.resources.vcpu > cfg.max_vcpu:
                 return _api_error(400, "invalid_request", f"resources.vcpu exceeds maximum {cfg.max_vcpu}")
@@ -536,17 +597,24 @@ def create_app(config: ArcSandConfig | None = None) -> FastAPI:
                     "invalid_request",
                     "Read-write mounts are disabled by default; set read_only=true or enable ARCSAND_ALLOW_RW_MOUNTS=1",
                 )
+            # Default deny: host directories are only mountable from operator-approved roots.
+            # The check runs before any filesystem probing so callers cannot map the host.
             src_real = Path(m.source).resolve()
+            if not cfg.allowed_mount_roots:
+                return _api_error(
+                    403,
+                    "forbidden",
+                    "Host mounts are disabled; set ARCSAND_ALLOWED_MOUNT_ROOTS to the host directories "
+                    "sandboxes may mount",
+                )
+            if not any(src_real == root or root in src_real.parents for root in cfg.allowed_mount_roots):
+                return _api_error(
+                    403,
+                    "forbidden",
+                    f"Mount source {m.source!r} is outside ARCSAND_ALLOWED_MOUNT_ROOTS",
+                )
             if not src_real.is_dir():
                 return _api_error(400, "invalid_request", f"Mount source directory does not exist: {m.source}")
-            if cfg.allowed_mount_roots:
-                allowed = any(src_real == root or root in src_real.parents for root in cfg.allowed_mount_roots)
-                if not allowed:
-                    return _api_error(
-                        403,
-                        "forbidden",
-                        f"Mount source {m.source!r} is outside ARCSAND_ALLOWED_MOUNT_ROOTS",
-                    )
             resolved_mounts.append({"source": str(src_real), "target": m.target, "read_only": m.read_only})
             explicit_targets.add(m.target)
 
@@ -565,12 +633,13 @@ def create_app(config: ArcSandConfig | None = None) -> FastAPI:
         sandbox_id = _new_id("sbx")
         op_id = _new_id("op")
         idle_secs = parse_duration_secs(body.idle_timeout) or cfg.default_idle_suspend_secs
-        digest = svc.resolve_template_digest(body.template)
+        digest = template["digest"]
 
         svc.store.create_sandbox(
             {
                 "sandbox_id": sandbox_id,
-                "template": body.template,
+                # Always the canonical local reference, never the caller's raw string.
+                "template": template["reference"],
                 "template_digest": digest,
                 "runtime": svc.backend.name,
                 "state": "creating",
@@ -588,7 +657,7 @@ def create_app(config: ArcSandConfig | None = None) -> FastAPI:
         resp = {
             "sandbox_id": sandbox_id,
             "operation_id": op_id,
-            "template": body.template,
+            "template": template["reference"],
             "template_digest": digest,
             "runtime": svc.backend.name,
             "state": "creating",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import platform
 import shutil
@@ -12,6 +13,9 @@ import uvicorn
 
 from .api.app import create_app
 from .config import ArcSandConfig
+from .runtime.bwrap import BwrapBackend
+from .runtime.docker_backend import DockerBackend
+from .templates import discover_templates
 from .version import __version__
 
 
@@ -23,6 +27,12 @@ def cmd_check() -> int:
         resolved = cfg.resolved_backend()
     except Exception as exc:
         resolved = f"unavailable ({exc})"
+    readiness: dict[str, object] = {"ready": False, "reasons": ["no usable backend"]}
+    if resolved == "bwrap":
+        readiness = asyncio.run(BwrapBackend(cfg).readiness())
+    elif resolved == "docker":
+        templates = [t["reference"] for t in discover_templates(cfg.templates_dir)]
+        readiness = asyncio.run(DockerBackend(cfg).readiness(templates))
     report = {
         "arcsand_version": __version__,
         "platform": f"{platform.system()} {platform.machine()}",
@@ -30,13 +40,17 @@ def cmd_check() -> int:
         "bwrap": bwrap_bin or "missing",
         "docker": docker_bin or "missing",
         "resolved_backend": resolved,
+        "ready": bool(readiness.get("ready")),
+        "readiness": readiness,
         "data_dir": str(cfg.data_dir),
         "templates_dir": str(cfg.templates_dir),
-        "paddleocr_service_url": cfg.paddleocr_service_url,
+        "allowed_mount_roots": [str(p) for p in cfg.allowed_mount_roots],
+        "ocr_service_url": cfg.ocr_service_url,
         "vlm_fallback_url": cfg.vlm_fallback_url,
+        "vlm_key_forwarded": cfg.forward_vlm_key and bool(cfg.vlm_fallback_key),
     }
     print(json.dumps(report, indent=2))
-    return 0 if resolved in {"bwrap", "docker"} else 1
+    return 0 if report["ready"] else 1
 
 
 def cmd_serve(host: str | None, port: int | None, backend: str | None) -> int:

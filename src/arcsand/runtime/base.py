@@ -14,10 +14,25 @@ class ProcessHandle:
     sandbox_id: str
     proc: asyncio.subprocess.Process
     pid: int
+    # Backend-specific locator of the process inside the sandbox (Docker: container name and the
+    # file holding the in-container PID), so signals reach the workload, not a local client.
+    backend_ref: str | None = None
+    guest_pid_file: str | None = None
 
 
 class RuntimeBackend(ABC):
     name: str = "base"
+
+    @abstractmethod
+    async def readiness(self) -> dict[str, Any]:
+        """Probe whether this backend can run sandboxes right now.
+
+        Returns ``{"ready": bool, "checks": {...}, "reasons": [...]}``; ``reasons`` lists every
+        failed requirement in operator-readable form.
+        """
+
+    def unregister_process(self, sandbox_id: str, process_id: str) -> None:
+        """Forget a finished process (backends that track live handles override this)."""
 
     @abstractmethod
     async def create_sandbox(self, sandbox: dict[str, Any]) -> str:

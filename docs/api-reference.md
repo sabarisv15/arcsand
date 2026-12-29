@@ -7,7 +7,7 @@ All management endpoints require `Authorization: Bearer <ARCSAND_API_TOKEN>`. Co
 | Method & Path | Auth | Idempotency-Key | Purpose |
 | --- | --- | --- | --- |
 | `GET /healthz` (or `/v1/health`) | None | No | Liveness check and active backend name |
-| `GET /readyz` (or `/v1/ready`) | None | No | Readiness check and discovered templates |
+| `GET /readyz` (or `/v1/ready`) | None | No | Real readiness probe: `200` when the backend can start sandboxes, `503` with `reasons` otherwise (see below) |
 | `POST /auth/v1/sessions` | Password | No | Optional admin login returning management bearer token |
 | `GET /v1/templates` | Management | No | List available templates and SHA-256 digests |
 | `POST /v1/sandboxes` | Management | Required | Create a sandbox asynchronously (`202`, returns `sbx_...` + `op_...`) |
@@ -40,11 +40,34 @@ Requests violating these bounds fail immediately with `400 invalid_request`:
 | `name` | Up to 256 UTF-8 bytes, no NUL |
 | `metadata` | Up to 64 entries; keys <= 128 bytes; values <= 1024 bytes; 16 KiB total |
 | `env` | Up to 256 entries; keys <= 128 bytes; values <= 8192 bytes; 64 KiB total |
-| `mounts` | Up to 8 entries; absolute host `source` directory and sandbox `target`; read-only enforced by default (`ARCSAND_ALLOW_RW_MOUNTS=0`); optional `ARCSAND_ALLOWED_MOUNT_ROOTS` allowlist |
+| `template` | Must be a discovered template: its name (`arcsand-general`), reference (`arcsand-general:latest`) or digest. Anything else returns `400 invalid_request`. The response always carries the canonical reference. |
+| `runtime` | Omit, `auto`, or the server's active backend. A different backend returns `400 invalid_request`. |
+| `mounts` | Up to 8 entries; absolute host `source` directory and sandbox `target`. **Denied by default:** `403 forbidden` unless the source is inside `ARCSAND_ALLOWED_MOUNT_ROOTS`. Read-only enforced unless `ARCSAND_ALLOW_RW_MOUNTS=1`. |
+| `cwd` (commands) | Defaults to `/workspace`; must be inside `/workspace`, `/tmp`, `/home/user` or a mount target. |
 | `resources.vcpu` | 1 to 32 |
 | `resources.memory_mib` | 512 to 65536 |
 | `resources.disk_mib` | 1 to 131072 |
 | `Idempotency-Key` | 1 to 1024 printable ASCII characters or tabs |
+
+## Readiness Response
+
+```json
+{
+  "ready": false,
+  "backend": "docker",
+  "templates": ["arcsand-cyber:latest", "arcsand-general:latest"],
+  "checks": {
+    "daemon_reachable": true,
+    "server_version": "27.3.1",
+    "template_images_available": [],
+    "template_images_missing": ["arcsand-cyber:latest", "arcsand-general:latest"],
+    "state_store": true
+  },
+  "reasons": ["no ArcSand template image is loaded (...); run scripts/build-templates.sh or load the offline bundle"]
+}
+```
+
+With the Bubblewrap backend `checks` contains `bwrap_executes`, `namespaces`, `missing_isolation`, `degraded_allowed` and `network_allowed`.
 
 ## Idempotency and Conflict Semantics
 

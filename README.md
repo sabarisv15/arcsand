@@ -60,11 +60,15 @@ Your Application / Arc Harness
 | Windows 10 / 11 | Double-click `installers/install-windows.bat` | `installers/stop-windows.bat` |
 | Air-Gapped USB Bundle | Run `bash scripts/export-offline-bundle.sh cyber` on a builder PC, copy `dist/arcsand-offline-bundle/` to USB, and run the OS installer offline | Same stop scripts |
 
+The installers write `ARCSAND_BACKEND=docker` to `.env`, build (online) or load (offline bundle) the API image and the sandbox template image (`arcsand-general:latest` by default; set `ARCSAND_INSTALL_TEMPLATES` or ship an `install-templates.txt`), start the Compose stack, and only report success after `GET /readyz` answers `200`.
+
 ### Linux / WSL2 (Native Zero-Docker Bubblewrap)
 
-1. Verify host prerequisites:
+1. Install the pinned dependencies (Python 3.14) and verify host prerequisites:
 
 ```bash
+python3 -m pip install --require-hashes -r requirements.lock
+python3 -m pip install --no-deps -e .
 bash scripts/check-host.sh
 ```
 
@@ -74,8 +78,10 @@ bash scripts/check-host.sh
 cp .env.example .env
 export ARCSAND_API_TOKEN="$(openssl rand -base64 32)"
 export ARCSAND_TOKEN_SECRET="$(openssl rand -hex 32)"
-bash scripts/run-server.sh
+bash scripts/run-server.sh --backend bwrap
 ```
+
+`.env.example` selects the Docker backend (the Windows/macOS default); `--backend bwrap` or `ARCSAND_BACKEND=bwrap` selects native Bubblewrap.
 
 3. Run the end-to-end walkthrough (standard-library Python, no external SDK dependencies):
 
@@ -88,16 +94,31 @@ python3 examples/first_sandbox.py
 
 ArcSand separates **runtime dependencies** (baked into templates) from **agent skills** (mounted read-only from your harness repository at session start) and **model inference** (model-agnostic local or hosted endpoints):
 
-- **Read-Only Skills Mounts:** Pass `mounts` to `POST /v1/sandboxes` (up to 8 entries, read-only enforced by default) or configure `ARCSAND_DEFAULT_SKILLS_DIR` in `.env` to auto-attach skills read-only at `/home/user/.config/opencode/skills`.
-- **Model-Agnostic Endpoints:** Forward any local or hosted OpenAI-compatible Vision/LLM server URL (`http://127.0.0.1:8080/v1` or remote) and local **PaddleOCR-VL-1.8** OCR service (`http://127.0.0.1:8119`) via environment configuration without rebuilding templates.
+- **Read-Only Skills Mounts:** Configure `ARCSAND_DEFAULT_SKILLS_DIR` in `.env` to auto-attach skills read-only at `/home/user/.config/opencode/skills`, or pass `mounts` to `POST /v1/sandboxes` (up to 8 entries, read-only enforced by default). Caller-supplied host mounts are **denied by default**: they are only accepted from directories listed in `ARCSAND_ALLOWED_MOUNT_ROOTS`.
+- **Model-Agnostic Endpoints:** Forward any local or hosted OpenAI-compatible Vision/LLM server URL (`ARCSAND_VLM_FALLBACK_URL`, for example `http://127.0.0.1:8080/v1`) and local **PaddleOCR-VL-1.8** OCR service (`ARCSAND_OCR_SERVICE_URL`, `http://127.0.0.1:8119`) via environment configuration without rebuilding templates. The VLM API key is a credential and is not passed to sandboxed code unless `ARCSAND_FORWARD_VLM_KEY=1`.
+
+## Security defaults
+
+| Control | Default | Opt-out / configuration |
+| --- | --- | --- |
+| Template allowlist | `template` must name a template discovered in `templates/` (`arcsand-general`, `arcsand-general:latest`, or its digest). Anything else, including arbitrary registry images, is rejected with `400` and never reaches `docker run`; containers start with `--pull=never`. | Add a template directory with a `template.toml`. |
+| Host mounts | Denied (`403`) | `ARCSAND_ALLOWED_MOUNT_ROOTS=/srv/skills:/data/cases` |
+| Bubblewrap isolation | Fail closed: sandboxes do not start and `/readyz` answers `503` if the PID, IPC, UTS or (when networking is disabled) network namespace is unavailable. | `ARCSAND_ALLOW_DEGRADED_BWRAP=1` |
+| Bubblewrap host view | Only `/usr`, `/bin`, `/sbin`, `/lib*` and a short allowlist of `/etc` files (no `/etc/shadow`, no `/opt`, no host account database) are visible, read-only. | `ARCSAND_BWRAP_RO_BINDS=/opt/tools` |
+| Network | Disabled (`--unshare-net` / `--network=none`) | `ARCSAND_ALLOW_NETWORK=1` |
+| Signals and timeouts | Delivered to the process inside the sandbox on both backends (Docker: in-container `kill` of the recorded PID and its descendants). | n/a |
+| Working directory | `/workspace` on both backends | `cwd` per command |
+| API container user | Non-root (`arcsand`, uid 10001); Docker socket access through `DOCKER_SOCKET_GID` | n/a |
+
+`GET /healthz` is a liveness probe. `GET /readyz` is a real readiness probe: it answers `200` only when the active backend can start a sandbox right now (Bubblewrap executes with the required namespaces, or the Docker daemon is reachable and at least one template image is loaded) and `503` with a `reasons` list otherwise.
 
 ### Pinned Template Baseline
 
 | Component | Baseline Configuration |
 | --- | --- |
 | Guest OS | Ubuntu 26.04 |
-| Runtime Harness | Arc Harness v2.6.7 |
-| Languages | Python 3.12–3.14, Node.js v20.20.2 |
+| Runtime Harness | Arc Harness v2.6.7 (release archive pinned by SHA-256, no `curl | bash`) |
+| Languages | Python 3.12–3.14 (inside the sandbox images), Node.js v20.20.2 (SHA-256 pinned) |
 | Document & PDF Stack | PyMuPDF 2.3, `pymupdf-layout` 2.3, `pdfplumber` 0.11.11, `pypdf` 7.4.2, `pdf2image` 1.17.1, `markdown` 3.11.5, WeasyPrint 70.0, LibreOffice, Poppler, Noto Tamil & Latin fonts |
 | Default Local OCR | PaddleOCR 3.8.0 (PaddleOCR-VL-1.8 service integration) |
 | Vision / LLM Integration | Model-agnostic — any OpenAI-compatible local or cloud `/v1` endpoint |
@@ -116,12 +137,26 @@ ArcSand separates **runtime dependencies** (baked into templates) from **agent s
 
 ## Development and testing
 
-Run the repository integrity check and live end-to-end test suite (covers installer contracts, manifests, auth, limits, idempotency, Bubblewrap isolation, SSE streaming, file jail, pause/suspend/wake, and read-only skills mount isolation):
+The control plane targets **Python 3.14** everywhere (`pyproject.toml`, `.python-version`, `Dockerfile.api`, CI). Dependencies are pinned with hashes in `requirements.lock`; regenerate it with `bash scripts/update-lock.sh` (needs `pip-tools`).
+
+Run the repository integrity check and the full test suite:
 
 ```bash
 bash scripts/verify-arcsand.sh
-PYTHONPATH=src python3 -m unittest discover -s tests -v
+python3 -m unittest discover -s tests -p "test_*.py" -v
 ```
+
+| Suite | What it proves |
+| --- | --- |
+| `tests/test_arcsand_e2e.py` | Live Bubblewrap API flow: auth, limits, idempotency, SSE streaming, file jail, pause/suspend/wake, read-only mounts. |
+| `tests/test_security_policy.py` | Live probes: template allowlist, default-deny mounts, restricted host view, key forwarding, timeout kill, fail-closed Bubblewrap, real `/readyz`. |
+| `tests/test_docker_backend.py` | Docker backend without a daemon: exact `docker` command generation and an API contract run against a fake `docker` CLI (in-container signal and timeout, `/workspace`, readiness). |
+| `tests/test_idle_reconciler.py` | Idle auto-suspend pagination and error handling. |
+| `tests/test_installers.py` | Executes `install-mac.command` (and `install-windows.ps1` when `pwsh` is installed) against the fake `docker` CLI and a real ArcSand API process. |
+
+The Docker suites do not need a Docker daemon; they do not replace a run against real Docker Desktop.
+
+`bash scripts/security-probe.sh` starts a real server and attacks it with `curl` (arbitrary template image, host mounts, `/etc/shadow`, missing network namespace); it exits non-zero if any control fails.
 
 ## Unified downstream integration
 
@@ -138,13 +173,14 @@ installers/          One-click macOS (.command) and Windows (.bat/.ps1) installe
 sdk/python/          Zero-dependency Python client SDK
 sdk/ts/              Zero-dependency TypeScript / Node 20+ client SDK for harness plugins
 templates/           Ubuntu 26.04 Dockerfiles, template.toml manifests, Postgres init, and pinned requirements
-scripts/             Integrity verifier (`verify-arcsand.sh`), host check, template builder, offline USB exporter, server launcher
+scripts/             Integrity verifier (`verify-arcsand.sh`), live security probe, host check, template builder, offline USB exporter, lock updater, server launcher
 examples/            Runnable end-to-end API walkthrough without external dependencies
-tests/               Live end-to-end isolation and API contract test suite
+tests/               Live Bubblewrap E2E and security probes, Docker backend contract tests, installer tests
+requirements.lock    Hash-pinned Python dependency set used by Dockerfile.api and CI
 docs/                Installation, architecture, API reference, and template documentation
 .github/workflows/   Automated integrity verifier and live Bubblewrap + SSE CI pipeline
 ```
 
 ## License
 
-ArcSand is licensed under the [Apache License, Version 2.0](LICENSE). See [LICENSE](LICENSE) and [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
+ArcSand is licensed under the [Apache License, Version 2.0](LICENSE). See [LICENSE](LICENSE), [NOTICE](NOTICE) and [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
