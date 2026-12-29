@@ -116,24 +116,33 @@ ArcSand separates **runtime dependencies** (baked into templates) from **agent s
 
 ## Development and testing
 
-Run the live end-to-end test suite (covers auth, limits, idempotency, Bubblewrap isolation, SSE streaming, file jail, pause/suspend/wake, and read-only skills mount isolation):
+Run the repository integrity check and live end-to-end test suite (covers installer contracts, manifests, auth, limits, idempotency, Bubblewrap isolation, SSE streaming, file jail, pause/suspend/wake, and read-only skills mount isolation):
 
 ```bash
+bash scripts/verify-arcsand.sh
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
+
+## Unified downstream integration
+
+ArcSand stays a standalone Apache-2.0 repository and is bundled automatically at installer build time into both downstream desktop products:
+
+- [ArcNave (`sabarisv15/arcnave`)](https://github.com/sabarisv15/arcnave) — General AI document intelligence desktop & harness bundle
+- [Cyber-Arc (`sabarisv15/cyber-arc`)](https://github.com/sabarisv15/cyber-arc) — Offline Tamil/English cybercrime investigation bundle
 
 ## Repository layout
 
 ```text
-src/arcsand/       FastAPI v1 control & SSE server, SQLite WAL store, auth, Bubblewrap & Docker backends
-installers/        One-click macOS (.command) and Windows (.bat/.ps1) installers and stoppers
-sdk/python/        Zero-dependency Python client SDK
-sdk/ts/            Zero-dependency TypeScript / Node 20+ client SDK for harness plugins
-templates/         Ubuntu 26.04 Dockerfiles, template.toml manifests, Postgres init, and pinned requirements
-scripts/           Host readiness check, template builder, offline USB exporter, and server launcher
-examples/          Runnable end-to-end API walkthrough without external dependencies
-tests/             Live end-to-end isolation and API contract test suite
-docs/              Installation, architecture, API reference, and template documentation
+src/arcsand/         FastAPI v1 control & SSE server, SQLite WAL store, auth, Bubblewrap & Docker backends
+installers/          One-click macOS (.command) and Windows (.bat/.ps1) installers and stoppers
+sdk/python/          Zero-dependency Python client SDK
+sdk/ts/              Zero-dependency TypeScript / Node 20+ client SDK for harness plugins
+templates/           Ubuntu 26.04 Dockerfiles, template.toml manifests, Postgres init, and pinned requirements
+scripts/             Integrity verifier (`verify-arcsand.sh`), host check, template builder, offline USB exporter, server launcher
+examples/            Runnable end-to-end API walkthrough without external dependencies
+tests/               Live end-to-end isolation and API contract test suite
+docs/                Installation, architecture, API reference, and template documentation
+.github/workflows/   Automated integrity verifier and live Bubblewrap + SSE CI pipeline
 ```
 
 ## License
