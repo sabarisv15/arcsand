@@ -117,7 +117,7 @@ ArcSand separates **runtime dependencies** (baked into templates) from **agent s
 | Component | Baseline Configuration |
 | --- | --- |
 | Guest OS | Ubuntu 26.04 |
-| Runtime Harness | Arc Harness v2.6.7 (release archive pinned by SHA-256, no `curl | bash`) |
+| Runtime Harness | Arc Harness v2.7.0 (release archive pinned by SHA-256, no `curl | bash`) |
 | Languages | Python 3.12–3.14 (inside the sandbox images), Node.js v20.20.2 (SHA-256 pinned) |
 | Document & PDF Stack | PyMuPDF 2.3, `pymupdf-layout` 2.3, `pdfplumber` 0.11.11, `pypdf` 7.4.2, `pdf2image` 1.17.1, `markdown` 3.11.5, WeasyPrint 70.0, LibreOffice, Poppler, Noto Tamil & Latin fonts |
 | Default Local OCR | PaddleOCR 3.8.0 (PaddleOCR-VL-1.8 service integration) |

@@ -15,7 +15,7 @@ The ArcSand server, templates, and documentation incorporate or interoperate wit
 | Ubuntu Base OS | 26.04 | Various (Ubuntu Main/Universe) | https://ubuntu.com/legal/intellectual-property-policy |
 | Python | 3.12–3.14 | PSF License 2.0 | https://www.python.org/psf/license/ |
 | Node.js | v20.20.2 | MIT License | https://github.com/nodejs/node |
-| Arc Harness Runtime (upstream OpenCode) | v2.6.7 | MIT License | https://github.com/anomalyco/opencode |
+| Arc Harness Runtime (upstream OpenCode) | v2.7.0 | MIT License | https://github.com/anomalyco/opencode |
 
 ## Document Intelligence, OCR, and Database Stack (Templates)
 

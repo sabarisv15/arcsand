@@ -1,6 +1,6 @@
 /**
  * Zero-dependency TypeScript / Node 20+ client for the ArcSand v1 HTTP + SSE API.
- * Designed for direct integration with Arc Harness v2.6.7 plugins and ArcNave services.
+ * Designed for direct integration with Arc Harness v2.7.0 plugins and ArcNave services.
  */
 
 import { randomUUID } from "node:crypto"

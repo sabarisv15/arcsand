@@ -1,12 +1,12 @@
 # ArcSand Templates
 
-ArcSand ships two production templates matched to Arc Harness (General) and Cyber-Arc Investigation Harness, both built on Ubuntu 26.04 with Arc Harness v2.6.7 and PaddleOCR-VL-1.8 as the sole default Tier-2 OCR engine.
+ArcSand ships two production templates matched to Arc Harness (General) and Cyber-Arc Investigation Harness, both built on Ubuntu 26.04 with Arc Harness v2.7.0 and PaddleOCR-VL-1.8 as the sole default Tier-2 OCR engine.
 
 ## Template Matrix
 
 | Template | Default Resources | Stack Highlights |
 | --- | --- | --- |
-| `arcsand-general:latest` | 2 vCPU, 2048 MiB RAM, 8192 MiB disk | Ubuntu 26.04, Python 3.12–3.14, Node.js v20.20.2, Arc Harness v2.6.7, PyMuPDF 2.3 + pymupdf-layout 2.3, pdfplumber 0.11.11, `pdf2image` 1.17.1, `markdown` 3.11.5, PaddleOCR 3.8.0 (PaddleOCR-VL-1.8), WeasyPrint 70.0, LibreOffice, Poppler, Noto Tamil & Latin fonts, Bubblewrap |
+| `arcsand-general:latest` | 2 vCPU, 2048 MiB RAM, 8192 MiB disk | Ubuntu 26.04, Python 3.12–3.14, Node.js v20.20.2, Arc Harness v2.7.0, PyMuPDF 2.3 + pymupdf-layout 2.3, pdfplumber 0.11.11, `pdf2image` 1.17.1, `markdown` 3.11.5, PaddleOCR 3.8.0 (PaddleOCR-VL-1.8), WeasyPrint 70.0, LibreOffice, Poppler, Noto Tamil & Latin fonts, Bubblewrap |
 | `arcsand-cyber:latest` | 4 vCPU, 4096 MiB RAM, 16384 MiB disk | Everything in `arcsand-general` plus pre-initialized local loopback PostgreSQL (`arcsand-init-postgres`), `psycopg[binary]` 3.3.11, `bcrypt` 5.1.0, and Cyber-Arc environment defaults |
 
 ## Skills Attachment (Read-Only Mounts)
@@ -32,7 +32,7 @@ PaddleOCR-VL-1.8 is configured as the sole default Tier-2 OCR engine across both
 
 ## Supply Chain
 
-Template builds do not pipe remote scripts into a shell. The Arc Harness (OpenCode v2.6.7) release archive and the Node.js v20.20.2 tarball are downloaded from fixed versioned URLs and verified against SHA-256 values pinned in the Dockerfiles (`OPENCODE_SHA256_X64`, `OPENCODE_SHA256_ARM64`, `NODE_SHA256_X64`, `NODE_SHA256_ARM64`); a mismatch fails the build. Commands start in `/workspace` (`/home/user/workspace` remains as a symlink).
+Template builds do not pipe remote scripts into a shell. The Arc Harness (OpenCode v2.7.0) release archive and the Node.js v20.20.2 tarball are downloaded from fixed versioned URLs and verified against SHA-256 values pinned in the Dockerfiles (`OPENCODE_SHA256_X64`, `OPENCODE_SHA256_ARM64`, `NODE_SHA256_X64`, `NODE_SHA256_ARM64`); a mismatch fails the build. Commands start in `/workspace` (`/home/user/workspace` remains as a symlink).
 
 ## Building Templates
 
